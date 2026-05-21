@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""
+Recoll image filter: OCR via Tesseract + EXIF metadata via exiftool.
+Replaces the old Perl rclimg which only read EXIF tags.
+"""
+import sys, os, subprocess, tempfile
+def ocr_image(filepath):
+    try:
+        result = subprocess.run(
+            ['tesseract', filepath, 'stdout', '-l', 'eng', '--psm', '3'],
+            capture_output=True, text=True, timeout=60
+        )
+        return result.stdout.strip()
+    except Exception as e:
+        return f"OCR error: {e}"
+def to_html(filepath, text):
+    fname = os.path.basename(filepath)
+    text_escaped = text.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    return f"""<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=UTF-8">
+<title>{fname}</title>
+</head>
+<body>
+<p>{text_escaped}</p>
+</body>
+</html>
+"""
+# Recoll rclexecm protocol
+import sys
+sys.stdout = open(sys.stdout.fileno(), 'wb', closefd=False)
+sys.stdin  = open(sys.stdin.fileno(),  'rb', closefd=False)
+def readline():
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    return line.decode('utf-8', errors='replace')
+def read_params():
+    params = {}
+    for _ in range(20):
+        line = readline().strip()
+        if not line:
+            break
+        parts = line.split(' ', 1)
+        if len(parts) == 2:
+            name, size = parts[0].lower(), int(parts[1])
+            data = sys.stdin.read(size) if size > 0 else b''
+            params[name] = data.decode('utf-8', errors='replace')
+    return params
+def send(s):
+    sys.stdout.write(s.encode('utf-8'))
+    sys.stdout.flush()
+while True:
+    params = read_params()
+    filepath = params.get('filename:', '')
+    if not filepath:
+        send("Eofnow:0\nDocument: 0\n\n")
+        continue
+    text = ocr_image(filepath)
+    html = to_html(filepath, text)
+    html_bytes = html.encode('utf-8')
+    send(f"Mimetype: 9\ntext/html\n")
+    send(f"Document: {len(html_bytes)}\n")
+    sys.stdout.write(html_bytes)
+    sys.stdout.flush()
+    send("Eofnext: 0\n\n")

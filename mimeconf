@@ -1,0 +1,3 @@
+[index]
+image/jpeg = execm rclimg
+image/png  = execm rclimg
